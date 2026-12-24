@@ -968,7 +968,7 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
             if (!is_dir($workdir_tmp."/".$bkpfolder.$path))
             {
                 $resultarray = array();
-                @exec("mkdir -v -p ".$workdir_tmp."/".$bkpfolder.$path." 2>&1",$resultarray,$retval);
+                @exec("mkdir -v -p ".escapeshellarg($workdir_tmp."/".$bkpfolder.$path)." 2>&1",$resultarray,$retval);
             }
             if (!is_dir($workdir_tmp."/".$bkpfolder.$path))
             {
@@ -984,12 +984,12 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                 $crit_issue=1;
                 break;
             }
-            $url = $prefix.$miniserver['IPAddress'].":".$port."/dev/fsget".$file_to_save;
+            $url = $prefix.$miniserver['IPAddress'].":".$port."/dev/fsget".encode_ms_path($file_to_save);
             usleep(50000);
             $curl_save_issue=0;
             debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0016_READ_FROM_WRITE_TO"]." ( $file_to_save )",6);
             debug(__line__,"MS#".$msno." ".$url ." => ".$workdir_tmp."/".$bkpfolder.$file_to_save,7);
-            $curl_save = curl_init(str_replace(" ","%20",$url));
+            $curl_save = curl_init($url);
             curl_setopt($curl_save, CURLOPT_USERPWD                , $miniserver['Credentials_RAW']);
             curl_setopt($curl_save, CURLOPT_NOPROGRESS            , 1);
             curl_setopt($curl_save, CURLOPT_FOLLOWLOCATION        , 1);
@@ -1062,13 +1062,13 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
 
                 curl_close($curl_save);
                 sleep(2);
-                $url = $prefix.$miniserver['IPAddress'].":".$port."/dev/fsget".$file_to_save;
+                $url = $prefix.$miniserver['IPAddress'].":".$port."/dev/fsget".encode_ms_path($file_to_save);
                 debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0164_DATA_AFTER_REFRESH"]." ".$url,6);
                 usleep(50000);
                 $curl_save_issue=0;
                 debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0016_READ_FROM_WRITE_TO"]." ( $file_to_save )",6);
                 debug(__line__,"MS#".$msno." ".$url ." => ".$workdir_tmp."/".$bkpfolder.$file_to_save,7);
-                $curl_save = curl_init(str_replace(" ","%20",$url));
+                $curl_save = curl_init($url);
                 curl_setopt($curl_save, CURLOPT_USERPWD                , $miniserver['Credentials_RAW']);
                 curl_setopt($curl_save, CURLOPT_NOPROGRESS            , 1);
                 curl_setopt($curl_save, CURLOPT_FOLLOWLOCATION        , 1);
@@ -1110,7 +1110,7 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                     debug(__line__,"MS#".$msno." ".str_ireplace("<file>",$bkpfolder.$file_to_save,str_ireplace("<dwl_size>",filesize($workdir_tmp."/".$bkpfolder.$file_to_save),str_ireplace("<ms_size>",$filetree["size"][array_search($file_to_save,$filetree["name"],true)],$L["ERRORS.ERR_0013_DIFFERENT_FILESIZE"]))),6);
                 }
                 sleep(.1);
-                $LoxURL  = $prefix.$miniserver['IPAddress'].":".$port."/dev/fslist".dirname($filetree["name"][array_search($file_to_save,$filetree["name"],true)]);
+                $LoxURL  = $prefix.$miniserver['IPAddress'].":".$port."/dev/fslist".encode_ms_path(dirname($filetree["name"][array_search($file_to_save,$filetree["name"],true)]));
                 curl_setopt($curl_save, CURLOPT_URL, $LoxURL);
                 curl_setopt($curl_save, CURLOPT_RETURNTRANSFER, 1);
                 $read_data = curl_exec($curl_save);
@@ -2506,6 +2506,13 @@ function secondsToTime($seconds)
     return $dtF->diff($dtT)->format('%s '.$L["MINISERVERBACKUP.INF_0057_SECONDS"]);
 }
 
+// Encode the characters of a Miniserver path which would otherwise change the meaning of the URL.
+// Without this "/stats/#2_1.202612" is requested as "/stats/", because "#" starts the URL fragment.
+function encode_ms_path ($path)
+{
+    return strtr($path, array("%" => "%25", " " => "%20", "#" => "%23", "?" => "%3F"));
+}
+
 function read_ms_tree ($folder)
 {
     global $L,$curl,$miniserver,$filetree,$msno,$prefix,$port;
@@ -2516,7 +2523,7 @@ function read_ms_tree ($folder)
             return;
         }
     debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0007_FUNCTION"]." read_ms_tree => ".$folder);
-    $LoxURL  = $prefix.$miniserver['IPAddress'].":".$port."/dev/fslist".$folder;
+    $LoxURL  = $prefix.$miniserver['IPAddress'].":".$port."/dev/fslist".encode_ms_path($folder);
     debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0008_URL_TO_READ"]." ".$LoxURL);
     curl_setopt($curl, CURLOPT_URL, $LoxURL);
     if(curl_exec($curl) === false)
@@ -2561,6 +2568,12 @@ function read_ms_tree ($folder)
             {
                 $dirname[1] = trim($dirname[1]);
                 debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0012_EXTRACTED_DIRECTORY_NAME"]." ".$folder.$dirname[1],6);
+                if ( $folder == "/user/" && $dirname[1] == ".virtualkeys" )
+                {
+                    // Virtual keys for the NFC Code Touch: the Miniserver denies access even to administrators
+                    debug(__line__,"MS#".$msno." "."Ignore protected directory "." ".$folder.$dirname[1]."/",6);
+                    continue;
+                }
                 read_ms_tree ($folder.$dirname[1]."/");
             }
             else
