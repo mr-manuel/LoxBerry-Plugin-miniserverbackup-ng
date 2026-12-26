@@ -957,6 +957,7 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
     curl_setopt($curl_save, CURLOPT_HTTPAUTH, constant("CURLAUTH_ANY"));
 
     $crit_issue=0;
+    $failed_files=array();
     if ( count($filetree["name"]) > 0 )
     {
         debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0021_START_DOWNLOAD"],5);
@@ -1056,7 +1057,7 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                         file_put_contents($backupstate_file,"-");
                         array_push($summary,"<hr> ");
                         if ( $connection_data_returncode != 3 ) array_push($problematic_ms," #".$msno." (".$miniserver['Name'].")");
-                        continue;
+                        continue 2; // Next Miniserver, not next file
                     }
                 }
 
@@ -1088,13 +1089,22 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                 $data     = curl_exec($curl_save);
                 $code    = curl_getinfo($curl_save,CURLINFO_RESPONSE_CODE);
                 debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0161_SERVER_RESPONSE"]." ".$code);
-                if ( $code != 200 )
+                if ( $code == 0 )
                 {
-                    debug(__line__,"MS#".$msno." ".$L["ERRORS.ERR_0070_TOO_MANY_DOWNLOAD_ERRORS"],3);
+                    // No answer at all, the other files would fail too
+                    debug(__line__,"MS#".$msno." ".$L["ERRORS.ERR_0070_TOO_MANY_DOWNLOAD_ERRORS"]." ".$file_to_save." [".curl_error($curl_save)."]",3);
                     create_clean_workdir_tmp($workdir_tmp);
                     file_put_contents($backupstate_file,"-");
                     array_push($summary,"<hr> ");
                     array_push($problematic_ms," #".$msno." (".$miniserver['Name'].")");
+                    continue 2; // Next Miniserver, not next file
+                }
+                if ( $code != 200 )
+                {
+                    // Only this file is not available, keep the others
+                    fclose($fp);
+                    unlink($workdir_tmp."/".$bkpfolder.$file_to_save);
+                    array_push($failed_files,$file_to_save." (HTTP ".$code.")");
                     continue;
                 }
 
@@ -1256,6 +1266,12 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
             debug(__line__,"MS#".$msno." ".$L["ERRORS.ERR_0010_SOME_FILES_NOT_SAVED"]." ".(count($filetree["name"]) - count($save_ok_list["name"])),4);
             debug(__line__,"MS#".$msno." ".$L["ERRORS.ERR_0011_SOME_FILES_NOT_SAVED_INFO"]."\n".implode("\n",array_diff($filetree["name"], $save_ok_list["name"])),6);
             // TODO
+        }
+        if ( count($failed_files) > 0 )
+        {
+            // One message for all files, a message for each file would flood the notifications
+            debug(__line__,"MS#".$msno." ".$L["ERRORS.ERR_0011_SOME_FILES_NOT_SAVED_INFO"]."\n".implode("\n",array_slice($failed_files,0,20)).( count($failed_files) > 20 ? "\n... (".count($failed_files).")" : "" ),3);
+            array_push($problematic_ms," #".$msno." (".$miniserver['Name'].")");
         }
         $runtime_dwl = (microtime(true) - $start_dwl);
         debug(__line__,"MS#".$msno." "."Runtime: ".$runtime_dwl." s");
