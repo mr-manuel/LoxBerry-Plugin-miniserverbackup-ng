@@ -1141,6 +1141,10 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                         $filetree["size"][array_search($file_to_save,$filetree["name"],true)] = $filename[1];
                     }
                 }
+                // Load the file again from the start, the handle still has the URL of the directory listing
+                fclose($fp);
+                $fp = fopen ($workdir_tmp."/".$bkpfolder.$file_to_save, 'w+');
+                curl_setopt($curl_save, CURLOPT_URL, $url);
                 curl_setopt($curl_save, CURLOPT_FILE, $fp) or $curl_save_issue=1;
                 $data = curl_exec($curl_save);
             }
