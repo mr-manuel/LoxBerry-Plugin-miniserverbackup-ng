@@ -1128,7 +1128,7 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                 $read_data = trim($read_data);
                 $read_data_line = explode("\n",$read_data);
                 $base = basename($filetree["name"][array_search($file_to_save,$filetree["name"],true)]);
-                foreach ( array_filter($read_data_line, function($var) use ($base) { return preg_match("/\b$base\b/i", $var); }) as $linefound )
+                foreach ( array_filter($read_data_line, function($var) use ($base) { return preg_match("/^-.*\s\d{1,2}:\d{1,2}\s".preg_quote($base,"/")."\s*$/", $var); }) as $linefound )
                 {
                     preg_match("/^-\s*(\d*)\s([a-zA-z]{3})\s(\d{1,2})\s(\d{1,2}:\d{1,2})\s(.*)$/i", $linefound, $filename);
                     if ($filename[1] == 0)
