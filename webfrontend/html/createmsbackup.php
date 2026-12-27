@@ -957,6 +957,7 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
     curl_setopt($curl_save, CURLOPT_HTTPAUTH, constant("CURLAUTH_ANY"));
 
     $crit_issue=0;
+    $failed_files=array();
     if ( count($filetree["name"]) > 0 )
     {
         debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0021_START_DOWNLOAD"],5);
@@ -968,7 +969,7 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
             if (!is_dir($workdir_tmp."/".$bkpfolder.$path))
             {
                 $resultarray = array();
-                @exec("mkdir -v -p ".$workdir_tmp."/".$bkpfolder.$path." 2>&1",$resultarray,$retval);
+                @exec("mkdir -v -p ".escapeshellarg($workdir_tmp."/".$bkpfolder.$path)." 2>&1",$resultarray,$retval);
             }
             if (!is_dir($workdir_tmp."/".$bkpfolder.$path))
             {
@@ -984,12 +985,12 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                 $crit_issue=1;
                 break;
             }
-            $url = $prefix.$miniserver['IPAddress'].":".$port."/dev/fsget".$file_to_save;
+            $url = $prefix.$miniserver['IPAddress'].":".$port."/dev/fsget".encode_ms_path($file_to_save);
             usleep(50000);
             $curl_save_issue=0;
             debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0016_READ_FROM_WRITE_TO"]." ( $file_to_save )",6);
             debug(__line__,"MS#".$msno." ".$url ." => ".$workdir_tmp."/".$bkpfolder.$file_to_save,7);
-            $curl_save = curl_init(str_replace(" ","%20",$url));
+            $curl_save = curl_init($url);
             curl_setopt($curl_save, CURLOPT_USERPWD                , $miniserver['Credentials_RAW']);
             curl_setopt($curl_save, CURLOPT_NOPROGRESS            , 1);
             curl_setopt($curl_save, CURLOPT_FOLLOWLOCATION        , 1);
@@ -1056,19 +1057,19 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                         file_put_contents($backupstate_file,"-");
                         array_push($summary,"<hr> ");
                         if ( $connection_data_returncode != 3 ) array_push($problematic_ms," #".$msno." (".$miniserver['Name'].")");
-                        continue;
+                        continue 2; // Next Miniserver, not next file
                     }
                 }
 
                 curl_close($curl_save);
                 sleep(2);
-                $url = $prefix.$miniserver['IPAddress'].":".$port."/dev/fsget".$file_to_save;
+                $url = $prefix.$miniserver['IPAddress'].":".$port."/dev/fsget".encode_ms_path($file_to_save);
                 debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0164_DATA_AFTER_REFRESH"]." ".$url,6);
                 usleep(50000);
                 $curl_save_issue=0;
                 debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0016_READ_FROM_WRITE_TO"]." ( $file_to_save )",6);
                 debug(__line__,"MS#".$msno." ".$url ." => ".$workdir_tmp."/".$bkpfolder.$file_to_save,7);
-                $curl_save = curl_init(str_replace(" ","%20",$url));
+                $curl_save = curl_init($url);
                 curl_setopt($curl_save, CURLOPT_USERPWD                , $miniserver['Credentials_RAW']);
                 curl_setopt($curl_save, CURLOPT_NOPROGRESS            , 1);
                 curl_setopt($curl_save, CURLOPT_FOLLOWLOCATION        , 1);
@@ -1088,13 +1089,22 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                 $data     = curl_exec($curl_save);
                 $code    = curl_getinfo($curl_save,CURLINFO_RESPONSE_CODE);
                 debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0161_SERVER_RESPONSE"]." ".$code);
-                if ( $code != 200 )
+                if ( $code == 0 )
                 {
-                    debug(__line__,"MS#".$msno." ".$L["ERRORS.ERR_0070_TOO_MANY_DOWNLOAD_ERRORS"],3);
+                    // No answer at all, the other files would fail too
+                    debug(__line__,"MS#".$msno." ".$L["ERRORS.ERR_0070_TOO_MANY_DOWNLOAD_ERRORS"]." ".$file_to_save." [".curl_error($curl_save)."]",3);
                     create_clean_workdir_tmp($workdir_tmp);
                     file_put_contents($backupstate_file,"-");
                     array_push($summary,"<hr> ");
                     array_push($problematic_ms," #".$msno." (".$miniserver['Name'].")");
+                    continue 2; // Next Miniserver, not next file
+                }
+                if ( $code != 200 )
+                {
+                    // Only this file is not available, keep the others
+                    fclose($fp);
+                    unlink($workdir_tmp."/".$bkpfolder.$file_to_save);
+                    array_push($failed_files,$file_to_save." (HTTP ".$code.")");
                     continue;
                 }
 
@@ -1110,7 +1120,7 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                     debug(__line__,"MS#".$msno." ".str_ireplace("<file>",$bkpfolder.$file_to_save,str_ireplace("<dwl_size>",filesize($workdir_tmp."/".$bkpfolder.$file_to_save),str_ireplace("<ms_size>",$filetree["size"][array_search($file_to_save,$filetree["name"],true)],$L["ERRORS.ERR_0013_DIFFERENT_FILESIZE"]))),6);
                 }
                 sleep(.1);
-                $LoxURL  = $prefix.$miniserver['IPAddress'].":".$port."/dev/fslist".dirname($filetree["name"][array_search($file_to_save,$filetree["name"],true)]);
+                $LoxURL  = $prefix.$miniserver['IPAddress'].":".$port."/dev/fslist".encode_ms_path(dirname($filetree["name"][array_search($file_to_save,$filetree["name"],true)]));
                 curl_setopt($curl_save, CURLOPT_URL, $LoxURL);
                 curl_setopt($curl_save, CURLOPT_RETURNTRANSFER, 1);
                 $read_data = curl_exec($curl_save);
@@ -1118,7 +1128,7 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                 $read_data = trim($read_data);
                 $read_data_line = explode("\n",$read_data);
                 $base = basename($filetree["name"][array_search($file_to_save,$filetree["name"],true)]);
-                foreach ( array_filter($read_data_line, function($var) use ($base) { return preg_match("/\b$base\b/i", $var); }) as $linefound )
+                foreach ( array_filter($read_data_line, function($var) use ($base) { return preg_match("/^-.*\s\d{1,2}:\d{1,2}\s".preg_quote($base,"/")."\s*$/", $var); }) as $linefound )
                 {
                     preg_match("/^-\s*(\d*)\s([a-zA-z]{3})\s(\d{1,2})\s(\d{1,2}:\d{1,2})\s(.*)$/i", $linefound, $filename);
                     if ($filename[1] == 0)
@@ -1131,6 +1141,10 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
                         $filetree["size"][array_search($file_to_save,$filetree["name"],true)] = $filename[1];
                     }
                 }
+                // Load the file again from the start, the handle still has the URL of the directory listing
+                fclose($fp);
+                $fp = fopen ($workdir_tmp."/".$bkpfolder.$file_to_save, 'w+');
+                curl_setopt($curl_save, CURLOPT_URL, $url);
                 curl_setopt($curl_save, CURLOPT_FILE, $fp) or $curl_save_issue=1;
                 $data = curl_exec($curl_save);
             }
@@ -1256,6 +1270,12 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
             debug(__line__,"MS#".$msno." ".$L["ERRORS.ERR_0010_SOME_FILES_NOT_SAVED"]." ".(count($filetree["name"]) - count($save_ok_list["name"])),4);
             debug(__line__,"MS#".$msno." ".$L["ERRORS.ERR_0011_SOME_FILES_NOT_SAVED_INFO"]."\n".implode("\n",array_diff($filetree["name"], $save_ok_list["name"])),6);
             // TODO
+        }
+        if ( count($failed_files) > 0 )
+        {
+            // One message for all files, a message for each file would flood the notifications
+            debug(__line__,"MS#".$msno." ".$L["ERRORS.ERR_0011_SOME_FILES_NOT_SAVED_INFO"]."\n".implode("\n",array_slice($failed_files,0,20)).( count($failed_files) > 20 ? "\n... (".count($failed_files).")" : "" ),3);
+            array_push($problematic_ms," #".$msno." (".$miniserver['Name'].")");
         }
         $runtime_dwl = (microtime(true) - $start_dwl);
         debug(__line__,"MS#".$msno." "."Runtime: ".$runtime_dwl." s");
@@ -2506,6 +2526,13 @@ function secondsToTime($seconds)
     return $dtF->diff($dtT)->format('%s '.$L["MINISERVERBACKUP.INF_0057_SECONDS"]);
 }
 
+// Encode the characters of a Miniserver path which would otherwise change the meaning of the URL.
+// Without this "/stats/#2_1.202612" is requested as "/stats/", because "#" starts the URL fragment.
+function encode_ms_path ($path)
+{
+    return strtr($path, array("%" => "%25", " " => "%20", "#" => "%23", "?" => "%3F"));
+}
+
 function read_ms_tree ($folder)
 {
     global $L,$curl,$miniserver,$filetree,$msno,$prefix,$port;
@@ -2516,7 +2543,7 @@ function read_ms_tree ($folder)
             return;
         }
     debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0007_FUNCTION"]." read_ms_tree => ".$folder);
-    $LoxURL  = $prefix.$miniserver['IPAddress'].":".$port."/dev/fslist".$folder;
+    $LoxURL  = $prefix.$miniserver['IPAddress'].":".$port."/dev/fslist".encode_ms_path($folder);
     debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0008_URL_TO_READ"]." ".$LoxURL);
     curl_setopt($curl, CURLOPT_URL, $LoxURL);
     if(curl_exec($curl) === false)
@@ -2561,6 +2588,12 @@ function read_ms_tree ($folder)
             {
                 $dirname[1] = trim($dirname[1]);
                 debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0012_EXTRACTED_DIRECTORY_NAME"]." ".$folder.$dirname[1],6);
+                if ( $folder == "/user/" && $dirname[1] == ".virtualkeys" )
+                {
+                    // Virtual keys for the NFC Code Touch: the Miniserver denies access even to administrators
+                    debug(__line__,"MS#".$msno." "."Ignore protected directory "." ".$folder.$dirname[1]."/",6);
+                    continue;
+                }
                 read_ms_tree ($folder.$dirname[1]."/");
             }
             else
