@@ -22,6 +22,7 @@ $workdir_data           = $lbpdatadir."/workdir";                              /
 $savedir_path           = $lbpdatadir."/.currentbackup";                       // Directory to hold latest backup to compare with
 $backup_file_prefix     = "Backup_";                                           // Backup name prefix
 $workdir_tmp            = "/tmp/miniserverbackup-ng";                          // The $workdir_data folder will be linked to this target
+$workdir_marker         = ".miniserverbackup-ng_workdir";                      // Marks a working directory that was created by this plugin
 $minimum_free_workdir   = 134217728;                                           // In Bytes. Let minumum 128 MB free on workdir (RAMdisk in $workdir_tmp by default)
 $bkp_dest_dir           = $lbphtmldir."/backups";                              // Where the browser on admin page points to
 $default_finalstorage   = $lbpdatadir."/backups_storage";                      // Default localstorage
@@ -550,6 +551,19 @@ for ( $msno = 1; $msno <= count($ms); $msno++ )
         {
             $workdir_tmp .= "/".$plugin_cfg["WORKDIR_PATH_SUBDIR"];
         }
+    }
+
+    // The working directory gets emptied completely. On a share or USB device it may be an existing folder of the user.
+    if ( $plugin_cfg["WORKDIR_PATH_SUBDIR"] != "" && is_dir($workdir_tmp) && count(scandir($workdir_tmp)) > 2 && !is_file($workdir_tmp."/".$workdir_marker) )
+    {
+        debug(__line__,$L["ERRORS.ERR_0079_WORKDIR_NOT_EMPTY"]." ".$workdir_tmp,3);
+        $runtime = microtime(true) - $start;
+        sleep(3); // To prevent misdetection in createmsbackup.pl
+        file_put_contents($backupstate_file, "-");
+        $log->LOGTITLE($L["MINISERVERBACKUP.INF_0138_BACKUP_ABORTED_WITH_ERROR"]);
+        LOGERR ($L["ERRORS.ERR_0000_EXIT"]." ".$runtime." s");
+        LOGEND ("");
+        exit(1);
     }
 
     debug(__line__,$L["MINISERVERBACKUP.INF_0032_CLEAN_WORKDIR_TMP"]." ".$workdir_tmp);
@@ -2639,7 +2653,7 @@ function read_ms_tree ($folder)
 
 function create_clean_workdir_tmp($workdir_tmp)
 {
-    global $L,$msno;
+    global $L,$msno,$workdir_marker;
     debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0033_DEBUG_DIRECTORY_EXISTS"]." -> ".$workdir_tmp);
     if (is_dir($workdir_tmp))
     {
@@ -2653,6 +2667,7 @@ function create_clean_workdir_tmp($workdir_tmp)
         debug(__line__,"MS#".$msno." ".$L["MINISERVERBACKUP.INF_0037_DEBUG_NO"]." -> ".$L["MINISERVERBACKUP.INF_0035_DEBUG_DIRECTORY_CREATE"]." -> ".$workdir_tmp);
         mkdir($workdir_tmp, 0777, true);
     }
+    touch($workdir_tmp."/".$workdir_marker);
     return;
 }
 
